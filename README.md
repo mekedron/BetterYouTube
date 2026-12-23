@@ -141,8 +141,9 @@ No servers, no analytics, no accounts. See [PRIVACY.md](PRIVACY.md).
 
 ## Support
 
-Built by one indie developer. If it gives you back some evenings,
-[buy me a coffee](https://buymeacoffee.com/mekedron).
+Built by one indie developer.
+
+**No coffee button here.** I live in Finland, where making something for free is perfectly legal, but asking for a “thank you” coffee in return is unlicensed money collection, and a lone developer can't get the licence. So please keep your gratitude strictly non-monetary. A GitHub star is, as far as I know, still legal.
 
 ## License
 

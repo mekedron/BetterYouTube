@@ -92,9 +92,6 @@
   "website": {
     "message": "Website"
   },
-  "support": {
-    "message": "Support"
-  },
   "pageShortFewLikes": {
     "message": "Skipped: {n} likes"
   },

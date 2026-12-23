@@ -92,9 +92,6 @@
   "website": {
     "message": "Сайт"
   },
-  "support": {
-    "message": "Поддержать"
-  },
   "pageShortFewLikes": {
     "message": "Пропущено: {n} лайков"
   },

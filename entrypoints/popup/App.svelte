@@ -15,7 +15,6 @@
   import Switch from './Switch.svelte';
 
   const WEBSITE = 'https://mekedron.github.io/BetterYouTube/';
-  const SUPPORT = 'https://buymeacoffee.com/mekedron';
   const version = browser.runtime.getManifest().version;
 
   let settings = $state<Settings | null>(null);
@@ -407,7 +406,6 @@
     <span>v{version}</span>
     <span class="links">
       <a href={WEBSITE} target="_blank" rel="noreferrer">{t('website')}</a>
-      <a href={SUPPORT} target="_blank" rel="noreferrer">{t('support')}</a>
     </span>
   </footer>
 </main>
