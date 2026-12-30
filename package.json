@@ -2,7 +2,7 @@
   "name": "betteryoutube",
   "description": "Dims low-view videos and tiny channels in YouTube recommendations, and sums up any video before you watch it.",
   "private": true,
-  "version": "0.5.0",
+  "version": "0.5.1",
   "type": "module",
   "packageManager": "pnpm@10.33.0",
   "scripts": {
