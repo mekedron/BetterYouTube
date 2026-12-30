@@ -23,31 +23,32 @@
 
   const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
-  // Streams a fixed text word by word, like the model would.
-  function stream(text) {
-    return new ReadableStream({
-      async start(controller) {
-        await sleep(700);
-        for (const word of text.match(/\S+\s*/g) ?? []) {
-          await sleep(28);
-          controller.enqueue(word);
-        }
-        controller.close();
-      },
-    });
+  // Stands in for the background script's jobs (components/ai/jobs.ts): writes a
+  // fixed text word by word, like the model would.
+  let job = null;
+  async function write(text, question, history) {
+    const current = { state: 'running', text: '', stage: { kind: 'writing' }, question };
+    job = current;
+    await sleep(700);
+    for (const word of text.match(/\S+\s*/g) ?? []) {
+      await sleep(28);
+      current.text += word;
+    }
+    if (job !== current) return;
+    job = { state: 'done', history: [...history, { role: 'user', content: question }, { role: 'assistant', content: text }] };
+  }
+  let jobVideo = null;
+  async function onRuntimeMessage(message) {
+    if (message?.type === 'job-status') return jobVideo === message.ref.videoId ? job : null;
+    if (message?.type === 'job-summarize') {
+      jobVideo = message.job.videoId;
+      void write(open?.summary ?? '', '', []);
+    }
+    if (message?.type === 'job-ask') void write(open?.followUp ?? '', message.job.question, message.job.history);
+    return true;
   }
 
-  const languageModel = {
-    availability: async () => 'available',
-    create: async () => ({
-      contextWindow: 9216,
-      contextUsage: 0,
-      measureContextUsage: async () => 200,
-      // The first prompt carries the transcript; later ones are follow-ups.
-      promptStreaming: (input) => stream(input.includes('\nTranscript:\n') ? open?.summary ?? '' : open?.followUp ?? ''),
-      destroy() {},
-    }),
-  };
+  const languageModel = { availability: async () => 'available' };
   Object.defineProperty(window, 'LanguageModel', { value: languageModel, configurable: true, writable: true });
 
   window.chrome = {
@@ -55,7 +56,7 @@
       id: 'demo',
       getManifest: () => ({ version: window.__BYT_VERSION__ }),
       onMessage: { addListener() {}, removeListener() {} },
-      sendMessage: async () => undefined,
+      sendMessage: onRuntimeMessage,
     },
     i18n: {
       getMessage: (key) => messages[key]?.message ?? '',
@@ -86,7 +87,6 @@
       query: async () => [{ id: 1 }],
       sendMessage: async (_tabId, message) => {
         if (message?.type === 'get-tab-stats') return { ...stats, videoId: open?.video.videoId ?? null };
-        if (message?.type === 'get-video-context') return { ok: true, data: { ...open.video, transcript: '' } };
         return true;
       },
     },

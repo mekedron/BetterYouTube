@@ -1,17 +1,16 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import { fingerprint, forgetConversation, loadConversation, saveConversation } from '../../components/ai/cache';
+  import { fingerprint, forgetConversation, loadConversation } from '../../components/ai/cache';
   import { detectAgents, hasConnectorPermission } from '../../components/ai/connector';
   import { AGENT_NAMES, providerLabel } from '../../components/ai/labels';
-  import { preparedStatus } from '../../components/ai/prepare';
+  import { jobStatus, startQuestion, startSummary } from '../../components/ai/jobs';
+  import type { JobError } from '../../components/ai/jobs';
   import { getProvider, providerConfig, resolveLanguage } from '../../components/ai/providers';
-  import { Conversation, DEFAULT_PROMPT } from '../../components/ai/summarize';
+  import { DEFAULT_PROMPT, systemPrompt } from '../../components/ai/summarize';
   import type { Stage } from '../../components/ai/summarize';
-  import { ProviderError } from '../../components/ai/types';
   import type { ChatTurn, ProviderStatus } from '../../components/ai/types';
   import { t } from '../../components/format';
   import { renderMarkdown } from '../../components/markdown';
-  import type { PageResponse, RuntimeMessage } from '../../components/protocol';
   import type { Settings } from '../../components/settings';
 
   let {
@@ -50,25 +49,19 @@
   let error = $state('');
   let question = $state('');
 
-  let conversation: Conversation | null = null;
-  // Closing the popup stops the model instead of leaving it running unseen.
-  const abort = new AbortController();
-  onDestroy(() => {
-    abort.abort();
-    conversation?.destroy();
-  });
+  // The work itself goes on in the background (components/ai/jobs.ts); closing
+  // the popup only stops following it.
+  // `view` changes when the choices do, or on closing: whatever still waits
+  // for the previous one then leaves the screen alone.
+  let view = 0;
+  onDestroy(() => view++);
 
-  const options = () => ({
-    provider,
-    config,
+  const setup = (id: string) => ({
+    videoId: id,
+    print,
+    provider: provider.id,
+    config: $state.snapshot(config),
     language,
-    signal: abort.signal,
-    // Chrome reports download progress on every new session, even with the
-    // model already on disk; only a real download is shown.
-    onStage: (s: Stage) => {
-      if (s.kind === 'downloading' && status === 'ready') return;
-      stage = s;
-    },
   });
 
   const summary = $derived(history[1]?.content ?? '');
@@ -90,102 +83,112 @@
   });
 
   async function prepare(id: string) {
-    conversation?.destroy();
-    conversation = null;
+    const mine = ++view;
     history = [];
+    settle();
     error = '';
+    const ref = { videoId: id, print };
+    const job = await jobStatus(ref);
+    const saved = job?.state === 'done' ? job.history : await loadConversation(id, print);
     status = await provider.status(language, config);
-    const saved = (await loadConversation(id, print)) ?? (await followPrepared(id));
-    if (saved) {
-      history = saved;
-      conversation = Conversation.restore(options(), saved);
-    } else if (settings.ai.consent === 'granted' && settings.ai.autoSummarize && status === 'ready') {
+    if (mine !== view) return;
+    if (saved) history = saved;
+    if (job?.state === 'running') {
+      await follow(id, ref.print);
+    } else if (!saved && settings.ai.consent === 'granted' && settings.ai.autoSummarize && status === 'ready') {
       void run();
     }
   }
 
-  // Shows a summary the offscreen document is writing for this video (see
-  // components/ai/prepare.ts) as it grows, and returns it once finished.
-  // Closing the popup leaves that run going; it lands in the cache.
-  async function followPrepared(id: string): Promise<ChatTurn[] | null> {
-    let prepared = await preparedStatus(id, print);
-    if (prepared?.state !== 'running') return prepared?.state === 'done' ? prepared.history : null;
-    running = true;
-    try {
-      while (prepared?.state === 'running' && !abort.signal.aborted) {
-        streaming = prepared.text;
-        stage = prepared.stage;
-        await new Promise((resolve) => setTimeout(resolve, 200));
-        prepared = await preparedStatus(id, print);
-      }
-    } finally {
-      streaming = '';
-      stage = null;
-      running = false;
-    }
-    return prepared?.state === 'done' ? prepared.history : null;
+  function settle() {
+    streaming = '';
+    pendingQuestion = '';
+    stage = null;
+    running = false;
   }
 
-  async function run() {
-    if (!videoId || tabId === undefined || running) return;
-    const id = videoId;
+  // Shows a job as it is written, until it ends or this view closes.
+  async function follow(id: string, jobPrint: string) {
+    const mine = view;
     running = true;
-    error = '';
-    streaming = '';
-    stage = { kind: 'reading' };
-    browser.runtime.sendMessage({ type: 'summary-started', videoId: id } satisfies RuntimeMessage).catch(() => {});
-    try {
-      const message: RuntimeMessage = { type: 'get-video-context', videoId: id };
-      const response = (await browser.tabs.sendMessage(tabId, message)) as PageResponse | undefined;
-      if (!response?.ok) {
-        error = response?.error === 'no-transcript' ? t('errNoTranscript') : t('errFailed');
-        return;
+    for (;;) {
+      const job = await jobStatus({ videoId: id, print: jobPrint });
+      if (mine !== view) return;
+      if (job?.state === 'running') {
+        streaming = job.text;
+        stage = job.stage;
+        pendingQuestion = job.question;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (mine !== view) return;
+        continue;
       }
-      conversation?.destroy();
-      conversation = new Conversation(options());
-      for await (const chunk of conversation.summarize(response.data, instruction)) streaming += chunk;
-      history = conversation.history;
-      await saveConversation(id, print, history);
-      status = 'ready';
-    } catch (e) {
-      if (!abort.signal.aborted) error = modelError(e);
-    } finally {
-      streaming = '';
-      running = false;
-      stage = null;
+      if (job?.state === 'done') {
+        history = job.history;
+        status = 'ready';
+      } else {
+        error = errorText(job?.error ?? { kind: 'model', message: '' });
+      }
+      settle();
+      return;
     }
   }
 
   // Provider errors carry the API's own words, such as an invalid key.
-  function modelError(e: unknown): string {
-    return e instanceof ProviderError ? `${t('errModel')} ${e.message}` : t('errModel');
+  function errorText(e: JobError): string {
+    if (e.kind === 'no-transcript') return t('errNoTranscript');
+    if (e.kind === 'no-video-data') return t('errFailed');
+    return e.message ? `${t('errModel')} ${e.message}` : t('errModel');
+  }
+
+  // Chrome downloads its model only for a page the viewer has just clicked in,
+  // so the first session is opened here.
+  async function download() {
+    const session = await provider.createSession({
+      system: systemPrompt(language),
+      history: [],
+      language,
+      config,
+      onDownloadProgress: (progress) => (stage = { kind: 'downloading', progress }),
+    });
+    session.destroy();
+    status = 'ready';
+  }
+
+  async function run() {
+    if (!videoId || tabId === undefined || running) return;
+    const mine = view;
+    const job = { ...setup(videoId), instruction };
+    running = true;
+    error = '';
+    stage = { kind: 'reading' };
+    try {
+      if (status === 'needs-download' || status === 'downloading') await download();
+      await startSummary(job, tabId);
+    } catch {
+      if (mine !== view) return;
+      error = t('errModel');
+      settle();
+      return;
+    }
+    if (mine === view) await follow(job.videoId, job.print);
   }
 
   async function ask(event: SubmitEvent) {
     event.preventDefault();
     const q = question.trim();
-    if (!q || !conversation || running || !videoId) return;
-    const id = videoId;
+    if (!q || !summary || running || !videoId) return;
+    const job = { ...setup(videoId), question: q, history: $state.snapshot(history) };
     question = '';
     pendingQuestion = q;
     running = true;
     error = '';
-    try {
-      for await (const chunk of conversation.ask(q)) streaming += chunk;
-      history = conversation.history;
-      await saveConversation(id, print, history);
-    } catch (e) {
-      if (!abort.signal.aborted) error = modelError(e);
-    } finally {
-      pendingQuestion = '';
-      streaming = '';
-      running = false;
-      stage = null;
-    }
+    const mine = view;
+    await startQuestion(job).catch(() => {});
+    if (mine === view) await follow(job.videoId, job.print);
   }
 
   async function again() {
-    if (!videoId) return;
+    if (!videoId || running) return;
     await forgetConversation(videoId);
     history = [];
     void run();

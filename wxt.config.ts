@@ -11,8 +11,8 @@ export default defineConfig({
     // Settings only. The content scripts reach youtube.com through their
     // `matches`, and most AI APIs answer extensions' cross-origin requests,
     // so no host permission is required.
-    // `offscreen` (Chrome only) runs the built-in model while the popup is
-    // closed, when the viewer asks for summaries to be prepared in advance.
+    // `offscreen` (Chrome only) writes summaries, so that they go on while the
+    // popup is closed.
     // `sidePanel` (Chrome only) lets the viewer choose the side panel over
     // the popup.
     permissions: browser === 'firefox' ? ['storage'] : ['storage', 'offscreen', 'sidePanel'],

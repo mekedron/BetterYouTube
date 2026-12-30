@@ -95,5 +95,4 @@ export type RuntimeMessage =
   /** From the bridge: open the summary of a video picked in a card's menu. */
   | { type: 'show-summary'; video: CardVideo; view: Settings['view'] }
   | { type: 'video-opened'; videoId: string }
-  | { type: 'summary-started'; videoId: string }
   | { type: 'judge-videos'; videos: VideoFacts[] };

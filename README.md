@@ -99,7 +99,10 @@ Summaries:
   menus. The background worker then opens the popup or the side panel and hands
   it the video through `components/summaryRequest.ts`.
 - `entrypoints/sidepanel/` mounts the popup's app in Chrome's side panel.
-- The app's Summary tab (`entrypoints/popup/Summary.svelte`) runs it and
+- `components/ai/jobs.ts` runs summaries and answers outside the popup, in the
+  offscreen document or the background worker, so closing the popup does not
+  interrupt them.
+- The app's Summary tab (`entrypoints/popup/Summary.svelte`) starts and follows them, and
   keeps finished conversations in `storage.session` (`components/ai/cache.ts`).
 
 ## Development

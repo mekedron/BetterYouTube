@@ -1,7 +1,8 @@
 import { fingerprint, loadConversation, saveConversation } from '../components/ai/cache';
 import { chromeBuiltin } from '../components/ai/chromeBuiltin';
+import { jobKey, JobRunner } from '../components/ai/jobs';
+import type { JobError, JobMessage, JobRef, JobStatus, QuestionJob, SummaryJob } from '../components/ai/jobs';
 import { PREPARE_DELAY_MS } from '../components/ai/prepare';
-import type { PrepareMessage } from '../components/ai/prepare';
 import { providerConfig, resolveLanguage } from '../components/ai/providers';
 import { DEFAULT_PROMPT } from '../components/ai/summarize';
 import { loadApiKeys } from '../components/ai/secrets';
@@ -45,10 +46,23 @@ export default defineBackground(() => {
     for (const tabId of counts.keys()) draw(tabId);
   }
 
-  browser.runtime.onMessage.addListener((message: RuntimeMessage | PrepareMessage, sender, sendResponse) => {
+  browser.runtime.onMessage.addListener((message: RuntimeMessage | JobMessage, sender, sendResponse) => {
     // Answers through sendResponse, which every browser version supports.
     if (message?.type === 'judge-videos') {
       void judge(message.videos).then(sendResponse);
+      return true;
+    }
+    if (message?.type === 'job-status') {
+      void statusOf(message.ref).then(sendResponse);
+      return true;
+    }
+    if (message?.type === 'job-summarize') {
+      void summarize(message.job, message.tabId);
+      sendResponse(true);
+      return undefined;
+    }
+    if (message?.type === 'job-ask') {
+      void ask(message.job).then(sendResponse);
       return true;
     }
     if (message?.type === 'show-summary' && sender.tab?.id !== undefined) {
@@ -61,10 +75,8 @@ export default defineBackground(() => {
       draw(tabId);
     } else if (message?.type === 'video-opened' && tabId !== undefined) {
       schedulePrepare(tabId, message.videoId);
-    } else if (message?.type === 'summary-started') {
-      startedByPopup.add(message.videoId);
-    } else if (message?.type === 'prepared-done') {
-      void saveConversation(message.videoId, message.print, message.history);
+    } else if (message?.type === 'offscreen-done') {
+      void saveConversation(message.ref.videoId, message.ref.print, message.history);
     }
     return undefined;
   });
@@ -142,11 +154,58 @@ export default defineBackground(() => {
     }
   }
 
+  // ---- Summaries and answers (see components/ai/jobs.ts) ----
+
+  const runner = new JobRunner((ref, history) => void saveConversation(ref.videoId, ref.print, history));
+  /** Jobs whose transcript is being read, and those that failed at it. */
+  const starting = new Map<string, JobStatus>();
+
+  const runsHere = (provider: string) => provider === 'agent' || !browser.offscreen;
+
+  async function summarize(job: SummaryJob, tabId: number) {
+    const key = jobKey(job);
+    if (starting.get(key)?.state === 'running') return;
+    // Set before anything is awaited: the popup asks for the status right away.
+    starting.set(key, { state: 'running', text: '', stage: { kind: 'reading' }, question: '' });
+    const fail = (error: JobError) => starting.set(key, { state: 'failed', error });
+    try {
+      const message: RuntimeMessage = { type: 'get-video-context', videoId: job.videoId };
+      const response = (await browser.tabs.sendMessage(tabId, message)) as PageResponse | undefined;
+      if (!response?.ok) {
+        fail({ kind: response?.error === 'no-transcript' ? 'no-transcript' : 'no-video-data' });
+        return;
+      }
+      if (runsHere(job.provider)) {
+        runner.summarize(job, response.data);
+      } else {
+        await openOffscreen();
+        await send({ type: 'offscreen-summarize', job, video: response.data });
+      }
+      starting.delete(key);
+    } catch {
+      fail({ kind: 'no-video-data' });
+    }
+  }
+
+  async function ask(job: QuestionJob) {
+    if (runsHere(job.provider)) {
+      runner.ask(job);
+    } else {
+      await openOffscreen();
+      await send({ type: 'offscreen-ask', job });
+    }
+    return true;
+  }
+
+  async function statusOf(ref: JobRef): Promise<JobStatus | null> {
+    const here = starting.get(jobKey(ref)) ?? runner.status(ref);
+    if (here || !browser.offscreen || !(await browser.offscreen.hasDocument())) return here;
+    return ((await send({ type: 'offscreen-status', ref })) as JobStatus | undefined) ?? null;
+  }
+
   // ---- Getting the built-in model ready (see components/ai/prepare.ts) ----
 
   const prepareTimers = new Map<number, ReturnType<typeof setTimeout>>();
-  /** Videos the popup is already summarizing itself. */
-  const startedByPopup = new Set<string>();
 
   function schedulePrepare(tabId: number, videoId: string) {
     clearTimeout(prepareTimers.get(tabId));
@@ -177,18 +236,15 @@ export default defineBackground(() => {
     }
 
     const instruction = ai.prompt.trim() || DEFAULT_PROMPT;
-    const print = fingerprint(chromeBuiltin.id, providerConfig(settings, {}, chromeBuiltin.id), language, instruction);
-    if (startedByPopup.has(videoId) || (await loadConversation(videoId, print))) return;
-    const context = (await browser.tabs.sendMessage(tabId, { type: 'get-video-context' } satisfies RuntimeMessage)) as
-      | PageResponse
-      | undefined;
-    if (!context?.ok) return;
-    await openOffscreen();
-    await send({ type: 'offscreen-summarize', videoId, print, language, instruction, video: context.data });
+    const config = providerConfig(settings, {}, chromeBuiltin.id);
+    const print = fingerprint(chromeBuiltin.id, config, language, instruction);
+    if ((await loadConversation(videoId, print)) || (await statusOf({ videoId, print }))) return;
+    const job: SummaryJob = { videoId, print, provider: chromeBuiltin.id, config, language, instruction, prepared: true };
+    await summarize(job, tabId);
   }
 
-  function send(message: PrepareMessage) {
-    return browser.runtime.sendMessage(message).catch(() => {});
+  function send(message: JobMessage) {
+    return browser.runtime.sendMessage(message).catch(() => undefined);
   }
 
   let opening: Promise<void> | null = null;
@@ -198,7 +254,7 @@ export default defineBackground(() => {
       await browser.offscreen.createDocument({
         url: browser.runtime.getURL('/offscreen.html'),
         reasons: [browser.offscreen.Reason.WORKERS],
-        justification: "Runs Chrome's built-in AI model to get video summaries ready before the popup opens.",
+        justification: "Writes video summaries with the AI the viewer chose, so that closing the popup does not interrupt them.",
       });
     })().finally(() => (opening = null));
     return opening;

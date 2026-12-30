@@ -8,12 +8,13 @@ export function t(key: MessageKey, n?: number, vars: Record<string, string | num
   return message;
 }
 
-const compact = new Intl.NumberFormat(browser.i18n.getUILanguage(), {
-  notation: 'compact',
-  maximumFractionDigits: 1,
-});
+// Created on first use, not on import: WXT's auto-import adds this module to
+// any file with a variable named `t`, and the offscreen document has no
+// `browser.i18n`, so an import that calls it would stop that page from loading.
+let compact: Intl.NumberFormat | undefined;
 
 export function formatCount(n: number): string {
+  compact ??= new Intl.NumberFormat(browser.i18n.getUILanguage(), { notation: 'compact', maximumFractionDigits: 1 });
   return compact.format(n);
 }
 

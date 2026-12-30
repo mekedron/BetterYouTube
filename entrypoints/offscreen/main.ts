@@ -1,17 +1,21 @@
 import { chromeBuiltin } from '../../components/ai/chromeBuiltin';
-import { WARM_KEEP_MS } from '../../components/ai/prepare';
-import type { PrepareMessage, PreparedStatus } from '../../components/ai/prepare';
-import { Conversation, systemPrompt } from '../../components/ai/summarize';
+import { JobRunner, WARM_KEEP_MS } from '../../components/ai/jobs';
+import type { JobMessage } from '../../components/ai/jobs';
+import { systemPrompt } from '../../components/ai/summarize';
 import type { AiSession, ProviderConfig } from '../../components/ai/types';
 
-// Runs Chrome's built-in model while the popup is closed (see
-// components/ai/prepare.ts). It holds at most one loaded session and one
-// summary at a time; a newer video replaces both.
+// Writes summaries and answers while the popup is closed (see
+// components/ai/jobs.ts), and keeps the built-in model loaded when the viewer
+// asked for that. Of the extension APIs only messaging works here, so finished
+// conversations go to the background script to be saved.
 
 const CONFIG: ProviderConfig = { model: '', effort: 'default', baseUrl: '', agent: 'claude', apiKey: '' };
 
+const runner = new JobRunner((ref, history) => {
+  browser.runtime.sendMessage({ type: 'offscreen-done', ref, history } satisfies JobMessage).catch(() => {});
+});
+
 let warm: { session: AiSession; timer: number } | null = null;
-let job: { videoId: string; print: string; abort: AbortController; status: PreparedStatus } | null = null;
 
 function release() {
   if (!warm) return;
@@ -39,53 +43,18 @@ async function warmUp(language: string) {
   warm = { session, timer: window.setTimeout(release, WARM_KEEP_MS) };
 }
 
-async function summarize(message: Extract<PrepareMessage, { type: 'offscreen-summarize' }>) {
-  const { videoId, print, language, instruction, video } = message;
-  if (job?.videoId === videoId && job.print === print) return;
-  job?.abort.abort();
-  release();
-  const abort = new AbortController();
-  const current: NonNullable<typeof job> = {
-    videoId,
-    print,
-    abort,
-    status: { state: 'running', text: '', stage: { kind: 'reading' } },
-  };
-  job = current;
-  if ((await chromeBuiltin.status(language, CONFIG)) !== 'ready') {
-    current.status = { state: 'failed' };
-    return;
-  }
-  const conversation = new Conversation({
-    provider: chromeBuiltin,
-    config: CONFIG,
-    language,
-    signal: abort.signal,
-    onStage: (stage) => {
-      if (stage.kind !== 'downloading' && current.status.state === 'running') current.status.stage = stage;
-    },
-  });
-  try {
-    for await (const chunk of conversation.summarize(video, instruction)) {
-      if (current.status.state === 'running') current.status.text += chunk;
-    }
-    current.status = { state: 'done', history: conversation.history };
-    const done: PrepareMessage = { type: 'prepared-done', videoId, print, history: conversation.history };
-    await browser.runtime.sendMessage(done).catch(() => {});
-  } catch {
-    current.status = { state: 'failed' };
-  } finally {
-    conversation.destroy();
-  }
-}
-
-browser.runtime.onMessage.addListener((message: PrepareMessage, _sender, sendResponse) => {
+browser.runtime.onMessage.addListener((message: JobMessage, _sender, sendResponse) => {
   if (message?.type === 'offscreen-warm') {
     void warmUp(message.language).catch(() => {});
   } else if (message?.type === 'offscreen-summarize') {
-    void summarize(message);
-  } else if (message?.type === 'prepared-status') {
-    sendResponse(job?.videoId === message.videoId && job.print === message.print ? job.status : null);
+    release();
+    runner.summarize(message.job, message.video);
+    sendResponse(true);
+  } else if (message?.type === 'offscreen-ask') {
+    runner.ask(message.job);
+    sendResponse(true);
+  } else if (message?.type === 'offscreen-status') {
+    sendResponse(runner.status(message.ref));
   }
   return undefined;
 });

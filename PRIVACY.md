@@ -73,8 +73,8 @@ only to that service.
 ## Permissions
 
 - `storage`: to save your settings and API keys.
-- `offscreen` (Chrome): to run the built-in AI while the popup is closed,
-  only when you ask for summaries to be prepared in advance.
+- `offscreen` (Chrome): to finish a summary or an answer when you close the
+  popup, and to prepare summaries in advance if you ask for that.
 - `sidePanel` (Chrome): to open in the browser's side panel when you choose it
   over the popup.
 - `nativeMessaging` (optional, asked for only when you connect a coding agent):
