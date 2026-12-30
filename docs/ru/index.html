@@ -4,7 +4,7 @@
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title data-i18n="metaTitle">BetterYouTube – Slop Filter: дело не в вашем внимании</title>
-<meta name="description" data-i18n-content="metaDescription" content="Бесплатное расширение для браузера. Приглушает в рекомендациях YouTube видео с водой, крошечные контент-фермы, AI-мусор и Shorts, которые никому не понравились, и пересказывает видео по расшифровке. Ваше время стоит уважения." />
+<meta name="description" data-i18n-content="metaDescription" content="Бесплатное расширение для браузера. Приглушает в рекомендациях YouTube видео с водой, крошечные контент-фермы и AI-мусор и пересказывает любое видео ещё до просмотра. Ваше время стоит уважения." />
 <meta property="og:title" data-i18n-content="ogTitle" content="BetterYouTube – Slop Filter: дело не в вашем внимании. Дело в воде." />
 <meta property="og:description" data-i18n-content="ogDescription" content="Бесплатное расширение, которое приглушает видео, сделанные, чтобы потратить ваше время. Видео, которые того стоят, снова заметны." />
 <meta property="og:image" content="https://mekedron.github.io/BetterYouTube/images/og.png" />
@@ -243,7 +243,7 @@
       <div>
       <span class="kicker" data-i18n="kicker">Расширение для YouTube</span>
       <h1 data-i18n="h1">Дело не в вашем <span class="strike">внимании</span>. Дело в <em>воде</em>.</h1>
-      <p class="lede" data-i18n="lede">BetterYouTube приглушает видео, сделанные, чтобы потратить ваше время: воду с кричащим превью, крошечные контент-фермы, AI-мусор и Shorts, которые никому не понравились. Видео, которые стоят вашего вечера, снова заметны.</p>
+      <p class="lede" data-i18n="lede">BetterYouTube приглушает видео, сделанные, чтобы потратить ваше время: воду с кричащим превью, крошечные контент-фермы и AI-мусор. Видео, которые стоят вашего вечера, снова заметны.</p>
       <div class="cta">
         <a class="btn primary" href="https://chromewebstore.google.com/detail/dbbghiihkgjghkgbhflpnhajdbfpgnag">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="10" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="4" fill="currentColor"/><path d="M12 8h9M8.5 14 4 6.3M15.5 14 11 21.8" stroke="currentColor" stroke-width="2" fill="none"/></svg>
@@ -355,9 +355,9 @@
           <p data-i18n="feat7Text">Опишите своими словами, что стоит вашего времени. Быстрая модель для решений, OpenAI Decisions или TypeSafe Jev, сверяет с этим каждое рекомендованное видео, с вашим ключом. Используйте её вместо правил или после них, тогда она увидит только то, что правила пропустили.</p>
         </article>
         <article class="feat">
-          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="m10 9 5 3-5 3z"/></svg></div>
-          <h3 data-i18n="feat3Title">Пропускает Shorts, которые никому не понравились</h3>
-          <p data-i18n="feat3Text">Убирает полки Shorts с главной. В плеере Shorts ролик с меньшим числом лайков, чем вы задали, закрывается, ставится на паузу и без звука, и вы листаете дальше, не услышав ни секунды.</p>
+          <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M15 4v16M7 9h4M7 13h3"/></svg></div>
+          <h3 data-i18n="feat3Title">Пересказывает видео, которое вы не открывали</h3>
+          <p data-i18n="feat3Text">Выберите «Показать саммари» в меню ⋮ любого видео на главной, в поиске или в колонке справа и прочитайте суть, не открывая его. Пересказ появится во всплывающем окне или, если удобнее, в боковой панели Chrome во всю высоту окна.</p>
         </article>
         <article class="feat">
           <div class="icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h16M4 12h10M4 18h7"/><path d="m17 15 2 2 3-4"/></svg></div>
@@ -511,7 +511,7 @@
       });
       feed.appendChild(el);
     }
-    demoStats = { filteredCards: filtered, skippedShorts: 0 };
+    demoStats = { filteredCards: filtered };
     sendStats();
   }
 
@@ -534,7 +534,7 @@
   }
 
   // The popup shows these as "on this tab".
-  let demoStats = { filteredCards: 0, skippedShorts: 0 };
+  let demoStats = { filteredCards: 0 };
   function sendStats() {
     document.getElementById('popup').contentWindow?.postMessage({ type: 'byt-demo-stats', stats: demoStats }, '*');
   }

@@ -13,7 +13,9 @@ export default defineConfig({
     // so no host permission is required.
     // `offscreen` (Chrome only) runs the built-in model while the popup is
     // closed, when the viewer asks for summaries to be prepared in advance.
-    permissions: browser === 'firefox' ? ['storage'] : ['storage', 'offscreen'],
+    // `sidePanel` (Chrome only) lets the viewer choose the side panel over
+    // the popup.
+    permissions: browser === 'firefox' ? ['storage'] : ['storage', 'offscreen', 'sidePanel'],
     // Asked for only when the viewer connects a coding agent on their
     // computer (see components/ai/connector.ts).
     optional_permissions: ['nativeMessaging'],

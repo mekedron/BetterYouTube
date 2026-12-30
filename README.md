@@ -7,8 +7,9 @@
 It's not your attention span. It's the padding.
 
 A browser extension for Chrome and Firefox that dims the videos built to waste
-your time in YouTube recommendations: low-view filler, tiny content farms, AI
-slop and Shorts nobody liked. The videos worth your time stand out again.
+your time in YouTube recommendations: low-view filler, tiny content farms
+and AI slop. The videos worth your time stand out again. It also sums up any
+video before you watch it.
 
 Website and live demo: <https://mekedron.github.io/BetterYouTube/>
 
@@ -40,11 +41,10 @@ Website and live demo: <https://mekedron.github.io/BetterYouTube/>
   shows; "Card and video page" also reads each video's description, tags,
   category and date from YouTube first, which is slower. Verdicts are kept for
   the browser session, so a video is judged once.
-- **Shorts.** Hides Shorts shelves on Home. In the Shorts player it covers,
-  mutes and pauses a Short with fewer likes than you set (1K by default), so you
-  scroll past it.
-- **Video summaries.** On a video page the popup gives a short summary of the
-  video from its transcript, and answers follow-up questions about it. The
+- **Video summaries.** On a video page the extension gives a short summary of
+  the video from its transcript, and answers follow-up questions about it.
+  "Show summary" in the ⋮ menu of any video card does the same without opening
+  the video. A setting pauses the playing video when a summary opens. The
   viewer picks who writes it:
   - Chrome's built-in AI (Gemini Nano), the default: on the device, no key, a
     one-time model download; writes in English, Spanish, Japanese, German or
@@ -54,6 +54,8 @@ Website and live demo: <https://mekedron.github.io/BetterYouTube/>
     through the connector in `docs/connector/`, installed with one command.
   - A cloud API with the viewer's own key: OpenAI, Anthropic, Google Gemini,
     OpenRouter, or any OpenAI-compatible server such as Ollama.
+- **Popup or side panel.** The extension opens under its toolbar icon or, by
+  choice, in Chrome's side panel, which is as tall as the window and stays open.
 - **Dim or hide**, per page area, with one switch to pause everything.
 - A count of filtered videos on the toolbar icon.
 - English and Russian; light and dark follow the system.
@@ -64,8 +66,8 @@ back.
 
 ## How it works
 
-YouTube keeps the data the filter needs (view counts, channel ids, Shorts like
-counts, the signed-in session) in its own page JavaScript, which an isolated
+YouTube keeps the data the filter needs (view counts, channel ids, the
+signed-in session) in its own page JavaScript, which an isolated
 content script cannot see. So the extension runs two content scripts on
 `www.youtube.com`:
 
@@ -93,7 +95,11 @@ Summaries:
   `connector.ts` the coding agents through the native-messaging connector
   (`docs/connector/`, protocol in `connectorProtocol.ts`). API keys stay in
   `storage.local` (`secrets.ts`) and never reach the YouTube page.
-- The popup's Summary tab (`entrypoints/popup/Summary.svelte`) runs it and
+- `components/cardMenu.ts` (page world) adds "Show summary" to the cards' ⋮
+  menus. The background worker then opens the popup or the side panel and hands
+  it the video through `components/summaryRequest.ts`.
+- `entrypoints/sidepanel/` mounts the popup's app in Chrome's side panel.
+- The app's Summary tab (`entrypoints/popup/Summary.svelte`) runs it and
   keeps finished conversations in `storage.session` (`components/ai/cache.ts`).
 
 ## Development

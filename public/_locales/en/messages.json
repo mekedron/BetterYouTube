@@ -1,6 +1,6 @@
 {
   "extDescription": {
-    "message": "Dims low-view videos and tiny channels in YouTube recommendations, and skips Shorts nobody liked."
+    "message": "Dims low-view videos and tiny channels in YouTube recommendations, and sums up any video before you watch it."
   },
   "on": {
     "message": "On"
@@ -56,21 +56,6 @@
   "actionHide": {
     "message": "Hidden"
   },
-  "homeShortsTitle": {
-    "message": "Hide Shorts on Home"
-  },
-  "homeShortsHint": {
-    "message": "Removes Shorts shelves from the home page"
-  },
-  "shortsTitle": {
-    "message": "Skip Shorts with few likes"
-  },
-  "shortsHint": {
-    "message": "Covers and mutes Shorts with fewer than {n} likes"
-  },
-  "skipHiddenLikes": {
-    "message": "Also skip Shorts that hide their likes"
-  },
   "badgeTitle": {
     "message": "Count on the toolbar icon"
   },
@@ -92,26 +77,14 @@
   "website": {
     "message": "Website"
   },
-  "pageShortFewLikes": {
-    "message": "Skipped: {n} likes"
-  },
-  "pageShortNoLikes": {
-    "message": "Skipped: no likes shown"
-  },
   "tabFeed": {
     "message": "Feed"
-  },
-  "tabShorts": {
-    "message": "Shorts"
   },
   "tabGeneral": {
     "message": "General"
   },
   "statFiltered": {
     "message": "videos filtered"
-  },
-  "statShorts": {
-    "message": "Shorts skipped"
   },
   "tabSummary": {
     "message": "Summary"
@@ -183,7 +156,7 @@
     "message": "Video summaries"
   },
   "aiSettingsHint": {
-    "message": "A short AI summary of the video in this popup"
+    "message": "A short AI summary of the open video, or of any video from its ⋮ menu"
   },
   "aiProvider": {
     "message": "AI"
@@ -192,7 +165,7 @@
     "message": "Chrome built-in AI"
   },
   "aiAutoTitle": {
-    "message": "Summarize when I open the popup"
+    "message": "Start writing as soon as it opens"
   },
   "aiLanguageTitle": {
     "message": "Summary language"
@@ -433,5 +406,29 @@
   },
   "feedModeBothHint": {
     "message": "The rules first, for free. The AI judges only the videos they let through, with your API key."
+  },
+  "menuShowSummary": {
+    "message": "Show summary"
+  },
+  "aiPauseTitle": {
+    "message": "Pause the video when a summary opens"
+  },
+  "viewTitle": {
+    "message": "Open BetterYouTube in"
+  },
+  "viewPopup": {
+    "message": "Popup"
+  },
+  "viewPanel": {
+    "message": "Side panel"
+  },
+  "viewPopupHint": {
+    "message": "A small window under the toolbar icon. It closes when you click elsewhere."
+  },
+  "viewPanelHint": {
+    "message": "The full height of the browser window. It stays open and follows the video you watch. Works from the next click on the toolbar icon."
+  },
+  "backToOpenVideo": {
+    "message": "Back to the open video"
   }
 }

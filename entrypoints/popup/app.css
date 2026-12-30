@@ -62,3 +62,8 @@ body {
   width: 360px;
   overflow-x: hidden;
 }
+
+/* Chrome sets the side panel's width. */
+html.panel body {
+  width: auto;
+}

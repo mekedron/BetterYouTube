@@ -29,9 +29,7 @@ export interface Settings {
     };
     areas: { home: boolean; watch: boolean; search: boolean };
     action: 'dim' | 'hide';
-    hideHomeShorts: boolean;
   };
-  shorts: { enabled: boolean; minLikes: number; skipHiddenLikes: boolean };
   ai: {
     /** Whether the viewer answered the first-run question about summaries. */
     consent: 'unasked' | 'granted' | 'declined';
@@ -43,6 +41,8 @@ export interface Settings {
     prompt: string;
     /** Start the summary as soon as the popup opens on a video. */
     autoSummarize: boolean;
+    /** Pause the video that is playing when the popup or the side panel opens on a summary. */
+    pauseVideo: boolean;
     /**
      * What Chrome's built-in model does when a video stays open for a few
      * seconds: nothing, load itself into memory, or write the summary so the
@@ -53,6 +53,8 @@ export interface Settings {
     providers: Record<'chrome-builtin' | 'agent' | 'openai' | 'anthropic' | 'gemini' | 'openrouter' | 'custom', ProviderSettings>;
   };
   badge: boolean;
+  /** What the toolbar icon and "Show summary" open. Browsers without Chrome's side panel always use the popup. */
+  view: 'popup' | 'panel';
 }
 
 export interface ProviderSettings {
@@ -75,15 +77,14 @@ export const DEFAULT_SETTINGS: Settings = {
     ai: { service: 'openai', depth: 'card', criteria: '', strictness: 'balanced' },
     areas: { home: true, watch: true, search: false },
     action: 'dim',
-    hideHomeShorts: true,
   },
-  shorts: { enabled: true, minLikes: 1_000, skipHiddenLikes: true },
   ai: {
     consent: 'unasked',
     provider: 'chrome-builtin',
     language: 'auto',
     prompt: '',
     autoSummarize: true,
+    pauseVideo: false,
     prepare: 'off',
     providers: {
       'chrome-builtin': PROVIDER_DEFAULTS,
@@ -97,6 +98,7 @@ export const DEFAULT_SETTINGS: Settings = {
     },
   },
   badge: true,
+  view: 'popup',
 };
 
 const SETTINGS_KEY = 'settings:v1';
@@ -133,6 +135,7 @@ export function normalizeSettings(saved: unknown): Settings {
   if (!(s.feed.ai.strictness in STRICTNESS_THRESHOLD)) s.feed.ai.strictness = 'balanced';
   if (!['unasked', 'granted', 'declined'].includes(s.ai.consent)) s.ai.consent = 'unasked';
   if (!['off', 'model', 'summary'].includes(s.ai.prepare)) s.ai.prepare = 'off';
+  if (s.view !== 'popup' && s.view !== 'panel') s.view = 'popup';
   return s;
 }
 

@@ -1,6 +1,6 @@
 {
   "name": "betteryoutube",
-  "description": "Dims low-view videos and tiny channels in YouTube recommendations, and skips Shorts nobody liked.",
+  "description": "Dims low-view videos and tiny channels in YouTube recommendations, and sums up any video before you watch it.",
   "private": true,
   "version": "0.4.0",
   "type": "module",

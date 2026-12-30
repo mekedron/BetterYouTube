@@ -6,8 +6,10 @@ import {
   REQUEST_EVENT,
   RESPONSE_EVENT,
   STATS_EVENT,
+  SUMMARY_EVENT,
   VERDICTS_EVENT,
 } from '../components/protocol';
+import type { CardVideo } from '../components/cardMenu';
 import type {
   JudgeRequest,
   JudgeResponse,
@@ -31,12 +33,9 @@ export default defineContentScript({
   runAt: 'document_start',
   main(ctx) {
     let settings: Settings | null = null;
-    let stats: TabStats = { filteredCards: 0, skippedShorts: 0, aiError: null };
+    let stats: TabStats = { filteredCards: 0, aiError: null };
 
-    const strings = {
-      shortHiddenLikes: browser.i18n.getMessage('pageShortFewLikes'),
-      shortNoLikes: browser.i18n.getMessage('pageShortNoLikes'),
-    };
+    const strings = { showSummary: browser.i18n.getMessage('menuShowSummary') };
 
     function sendConfig() {
       if (!settings) return;
@@ -104,11 +103,23 @@ export default defineContentScript({
     };
     document.addEventListener(JUDGE_EVENT, onJudge);
 
-    function askPage(type: PageRequest['type']): Promise<PageResponse> {
+    // Sent in the same task as the click: the browser counts it as the
+    // viewer's action only then, and the side panel opens only for one.
+    const onShowSummary = (event: Event) => {
+      if (!settings) return;
+      try {
+        const video: CardVideo = JSON.parse((event as CustomEvent<string>).detail);
+        const message: RuntimeMessage = { type: 'show-summary', video, view: settings.view };
+        browser.runtime.sendMessage(message).catch(() => {});
+      } catch {}
+    };
+    document.addEventListener(SUMMARY_EVENT, onShowSummary);
+
+    function askPage(type: PageRequest['type'], videoId?: string): Promise<PageResponse> {
       const requestId = crypto.randomUUID();
       return new Promise((resolve) => {
         pending.set(requestId, resolve);
-        const request: PageRequest = { requestId, type };
+        const request: PageRequest = { requestId, type, videoId };
         document.dispatchEvent(new CustomEvent(REQUEST_EVENT, { detail: JSON.stringify(request) }));
       });
     }
@@ -124,8 +135,13 @@ export default defineContentScript({
         sendCommand({ type: 'clear-channel-cache' });
         sendResponse(true);
       } else if (message?.type === 'get-video-context') {
-        void askPage('get-video-context').then(sendResponse);
+        void askPage('get-video-context', message.videoId).then(sendResponse);
         return true;
+      } else if (message?.type === 'pause-video') {
+        // The watch page's player, which is also the miniplayer; previews on
+        // cards live elsewhere.
+        document.querySelector<HTMLVideoElement>('#movie_player video')?.pause();
+        sendResponse(true);
       }
       return undefined;
     };
@@ -150,6 +166,7 @@ export default defineContentScript({
       document.removeEventListener(STATS_EVENT, onStats);
       document.removeEventListener(RESPONSE_EVENT, onResponse);
       document.removeEventListener(JUDGE_EVENT, onJudge);
+      document.removeEventListener(SUMMARY_EVENT, onShowSummary);
       browser.runtime.onMessage.removeListener(onMessage);
       document.removeEventListener('yt-navigate-finish', onNavigate);
     });

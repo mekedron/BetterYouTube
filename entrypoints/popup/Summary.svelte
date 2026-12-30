@@ -78,8 +78,9 @@
     return pairs;
   });
 
-  // Loads the provider state and any saved summary whenever the video, the
-  // provider, the language or the instruction changes.
+  // One video per component; see the {#key} around it in App.svelte. Loads the
+  // provider state and any saved summary at the start and whenever the provider, the
+  // language or the instruction changes.
   let loadedFor = '';
   $effect(() => {
     const key = `${videoId}|${print}`;
@@ -134,7 +135,7 @@
     stage = { kind: 'reading' };
     browser.runtime.sendMessage({ type: 'summary-started', videoId: id } satisfies RuntimeMessage).catch(() => {});
     try {
-      const message: RuntimeMessage = { type: 'get-video-context' };
+      const message: RuntimeMessage = { type: 'get-video-context', videoId: id };
       const response = (await browser.tabs.sendMessage(tabId, message)) as PageResponse | undefined;
       if (!response?.ok) {
         error = response?.error === 'no-transcript' ? t('errNoTranscript') : t('errFailed');
@@ -316,6 +317,13 @@
   .result {
     max-height: 280px;
     overflow-y: auto;
+  }
+  :global(html.panel) .summary {
+    flex: 1;
+    min-height: 0;
+  }
+  :global(html.panel) .result {
+    max-height: none;
   }
   .md :global(p) {
     margin: 0 0 8px;

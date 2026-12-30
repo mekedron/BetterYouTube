@@ -1,6 +1,6 @@
 {
   "extDescription": {
-    "message": "Приглушает в рекомендациях YouTube видео с малым числом просмотров и мелкие каналы, пропускает Shorts без лайков."
+    "message": "Приглушает в рекомендациях YouTube видео с малым числом просмотров и мелкие каналы и пересказывает видео до просмотра."
   },
   "on": {
     "message": "Вкл"
@@ -56,21 +56,6 @@
   "actionHide": {
     "message": "Скрывать"
   },
-  "homeShortsTitle": {
-    "message": "Убрать Shorts с главной"
-  },
-  "homeShortsHint": {
-    "message": "Скрывает полки Shorts на главной странице"
-  },
-  "shortsTitle": {
-    "message": "Пропускать Shorts с малым числом лайков"
-  },
-  "shortsHint": {
-    "message": "Закрывает и выключает звук у Shorts, где меньше {n} лайков"
-  },
-  "skipHiddenLikes": {
-    "message": "Пропускать и Shorts со скрытыми лайками"
-  },
   "badgeTitle": {
     "message": "Счётчик на значке"
   },
@@ -92,26 +77,14 @@
   "website": {
     "message": "Сайт"
   },
-  "pageShortFewLikes": {
-    "message": "Пропущено: {n} лайков"
-  },
-  "pageShortNoLikes": {
-    "message": "Пропущено: лайки не видны"
-  },
   "tabFeed": {
     "message": "Лента"
-  },
-  "tabShorts": {
-    "message": "Shorts"
   },
   "tabGeneral": {
     "message": "Общее"
   },
   "statFiltered": {
     "message": "видео отфильтровано"
-  },
-  "statShorts": {
-    "message": "Shorts пропущено"
   },
   "tabSummary": {
     "message": "Пересказ"
@@ -183,7 +156,7 @@
     "message": "Пересказ видео"
   },
   "aiSettingsHint": {
-    "message": "Короткий пересказ видео от AI в этом окне"
+    "message": "Короткий пересказ открытого видео или любого другого через его меню ⋮"
   },
   "aiProvider": {
     "message": "AI"
@@ -192,7 +165,7 @@
     "message": "Встроенный AI Chrome"
   },
   "aiAutoTitle": {
-    "message": "Пересказывать сразу при открытии"
+    "message": "Начинать пересказ сразу при открытии"
   },
   "aiLanguageTitle": {
     "message": "Язык пересказа"
@@ -433,5 +406,29 @@
   },
   "feedModeBothHint": {
     "message": "Сначала бесплатные правила. AI оценивает только видео, которые они пропустили, с вашим API-ключом."
+  },
+  "menuShowSummary": {
+    "message": "Показать саммари"
+  },
+  "aiPauseTitle": {
+    "message": "Ставить видео на паузу, когда открывается саммари"
+  },
+  "viewTitle": {
+    "message": "Где открывать BetterYouTube"
+  },
+  "viewPopup": {
+    "message": "Во всплывающем окне"
+  },
+  "viewPanel": {
+    "message": "В боковой панели"
+  },
+  "viewPopupHint": {
+    "message": "Небольшое окно под значком расширения. Закрывается при клике мимо него."
+  },
+  "viewPanelHint": {
+    "message": "Во всю высоту окна браузера. Не закрывается и переключается на видео, которое вы смотрите. Сработает со следующего клика по значку расширения."
+  },
+  "backToOpenVideo": {
+    "message": "Вернуться к открытому видео"
   }
 }

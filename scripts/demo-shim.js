@@ -11,7 +11,7 @@
   const messages = window.__BYT_MESSAGES__[lang];
   // Summaries start switched on, so a click on a video shows one at once.
   let stored = { ai: { consent: 'granted' } };
-  let stats = { filteredCards: 0, skippedShorts: 0 };
+  let stats = { filteredCards: 0 };
   // The sample video the visitor opened: { video, summary, followUp }.
   let open = null;
   const session = new Map();

@@ -13,7 +13,7 @@ export const DEFAULT_PROMPT = `I don't have time to watch this video. What is it
 
 Be concrete and very brief. Start with the answer itself, with no introduction or closing remarks. Use only what the transcript says.
 
-Use exactly this layout, and keep every line under 20 words. Write the headings in the language of the answer.
+Use exactly this layout, and keep every line under 20 words.
 
 **In short:** what the video really is, and whether it has substance or is mostly filler.
 
@@ -49,6 +49,14 @@ function languageName(code: string): string {
   } catch {
     return code;
   }
+}
+
+// The last line of a summary prompt. It names the language: told only to match
+// "the language of the answer", Chrome's model can write an English summary
+// under Japanese headings. After a long transcript, the end is also what a
+// small model follows best.
+function languageNote(language: string): string {
+  return `Write the whole answer, headings included, in ${languageName(language)}.`;
 }
 
 export function systemPrompt(language: string): string {
@@ -122,10 +130,11 @@ export class Conversation {
     const session = await openSession(this.options, []);
     this.session = session;
 
-    let prompt = `${instruction}\n\n${videoBlock(video, 'Transcript', video.transcript)}`;
+    const note = languageNote(this.options.language);
+    let prompt = `${instruction}\n\n${videoBlock(video, 'Transcript', video.transcript)}\n\n${note}`;
     const whole = await session.measure(prompt);
     if (whole.tokens > whole.room - REPLY_RESERVE) {
-      prompt = `${instruction}\n\n${videoBlock(video, 'Notes on the transcript, part by part', await this.notes(video, session, whole))}`;
+      prompt = `${instruction}\n\n${videoBlock(video, 'Notes on the transcript, part by part', await this.notes(video, session, whole))}\n\n${note}`;
     }
 
     onStage({ kind: 'writing' });

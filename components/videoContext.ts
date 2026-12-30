@@ -1,6 +1,7 @@
 import type { PageResponse, VideoContext } from './protocol';
 
-// Reads the video on the watch page and its transcript. Runs in YouTube's
+// Reads a video's title, channel, length and transcript: the video on the watch
+// page, or any other one by its id. Runs in YouTube's
 // page world, next to the filter, because it needs the player object and the
 // page's innertube config.
 
@@ -62,12 +63,21 @@ function collectSegments(node: any, out: string[], depth: number) {
   for (const value of Object.values(node)) collectSegments(value, out, depth + 1);
 }
 
-export async function readVideoContext(requestId: string): Promise<PageResponse> {
-  const videoId = currentVideoId();
+/** `lookUp` asks YouTube's player endpoint about a video that is not open in the tab. */
+export async function readVideoContext(
+  requestId: string,
+  askedId: string | undefined,
+  lookUp: (videoId: string) => Promise<{ videoDetails?: PlayerDetails }>,
+): Promise<PageResponse> {
+  const openId = currentVideoId();
+  const videoId = askedId ?? openId;
   if (!videoId) return { requestId, ok: false, error: 'not-a-video' };
-  const details = (document.querySelector('#movie_player') as Player | null)?.getPlayerResponse?.()?.videoDetails;
   // While YouTube swaps videos, the player can still describe the previous one.
-  const fresh = details?.videoId === videoId ? details : undefined;
+  const inPlayer = (document.querySelector('#movie_player') as Player | null)?.getPlayerResponse?.()?.videoDetails;
+  let details = inPlayer?.videoId === videoId ? inPlayer : undefined;
+  if (!details && videoId !== openId) {
+    details = await lookUp(videoId).then((r) => r.videoDetails, () => undefined);
+  }
   let transcript: string | null;
   try {
     transcript = await fetchTranscript(videoId);
@@ -77,9 +87,9 @@ export async function readVideoContext(requestId: string): Promise<PageResponse>
   if (!transcript) return { requestId, ok: false, error: 'no-transcript' };
   const context: VideoContext = {
     videoId,
-    title: fresh?.title || document.title.replace(/ - YouTube$/, ''),
-    channel: fresh?.author || '',
-    lengthSeconds: Number(fresh?.lengthSeconds) || 0,
+    title: details?.title || (videoId === openId ? document.title.replace(/ - YouTube$/, '') : ''),
+    channel: details?.author || '',
+    lengthSeconds: Number(details?.lengthSeconds) || 0,
     transcript,
   };
   return { requestId, ok: true, data: context };

@@ -1,5 +1,6 @@
-import { CONFIG_EVENT, COMMAND_EVENT, HELLO_EVENT, REQUEST_EVENT, RESPONSE_EVENT, STATS_EVENT } from '../components/protocol';
+import { CONFIG_EVENT, COMMAND_EVENT, HELLO_EVENT, REQUEST_EVENT, RESPONSE_EVENT, STATS_EVENT, SUMMARY_EVENT } from '../components/protocol';
 import type { PageCommand, PageConfig, PageRequest, TabStats } from '../components/protocol';
+import { CARD_MENU_CSS, watchCardMenus } from '../components/cardMenu';
 import { parseCount } from '../components/parseCount';
 import { readVideoContext } from '../components/videoContext';
 import { AiJudge } from '../components/feedAiPage';
@@ -35,9 +36,6 @@ function ytcfg(): YtConfig | undefined {
 function startFilter() {
   const FILTERED_CLASS = 'byt-filtered';
   const HIDE_MODE_CLASS = 'byt-hide-mode';
-  const HOME_SHORTS_CLASS = 'byt-hide-home-shorts';
-  const PENDING_CLASS = 'byt-short-pending';
-  const BLOCKED_CLASS = 'byt-short-blocked';
 
   let config: PageConfig | null = null;
 
@@ -354,109 +352,6 @@ function startFilter() {
     return filtered;
   }
 
-  // ---- Shorts player: cover Shorts with few likes ----
-  //
-  // The script never scrolls the feed: the viewer's own scrolling would race
-  // with it and jump over a good Short. A low-like Short is covered, muted and
-  // paused instead, and the viewer scrolls past it as usual. A new Short is
-  // also covered and muted while its like count loads, so a covered one never
-  // flashes or plays sound.
-
-  // Video id -> like count, or null when the like button shows no number.
-  const shortLikesById = new Map<string, number | null>();
-  const skippedShortIds = new Set<string>();
-  // The <video> element the script silences, and what to restore on release.
-  let heldVideo: HTMLVideoElement | null = null;
-  let heldVideoWasMuted = false;
-  let heldVideoPausedByUs = false;
-  let note: HTMLDivElement | null = null;
-
-  // Like count of the Short `videoId`, read from the player's data model.
-  // undefined: not loaded yet (the single reel renderer still holds the
-  // previous Short's data for a few hundred ms after the URL changes).
-  // null: the button shows no number (zero likes or a hidden count).
-  function shortLikes(videoId: string): number | null | undefined {
-    const data = (document.querySelector('ytd-shorts ytd-reel-video-renderer') as YtElement | null)?.data;
-    const like = data?.reelPlayerOverlayRenderer?.playerOverlay?.reelPlayerOverlayViewModel?.actionBar?.reelActionBarViewModel?.buttonViewModels?.find(
-      (b: any) => b.likeButtonViewModel,
-    )?.likeButtonViewModel;
-    const button = like?.toggleButtonViewModel?.toggleButtonViewModel?.defaultButtonViewModel?.buttonViewModel;
-    if (button?.onTap?.innertubeCommand?.likeEndpoint?.target?.videoId !== videoId) return undefined;
-    const title: string = button.title || '';
-    return /\d/.test(title) ? parseCount(title) : null;
-  }
-
-  function showNote(text: string) {
-    if (!note) {
-      note = document.createElement('div');
-      note.id = 'byt-shorts-note';
-    }
-    if (!note.isConnected) document.body.appendChild(note);
-    note.textContent = text;
-  }
-
-  // state: null (play normally), 'pending' (count loading) or 'blocked'.
-  function setShortState(state: null | 'pending' | 'blocked') {
-    const root = document.documentElement;
-    root.classList.toggle(PENDING_CLASS, state === 'pending');
-    root.classList.toggle(BLOCKED_CLASS, state === 'blocked');
-
-    const video = state ? document.querySelector<HTMLVideoElement>('ytd-shorts video') : null;
-    if (heldVideo && heldVideo !== video) {
-      heldVideo.muted = heldVideoWasMuted;
-      // Resume only when a kept Short follows; leaving Shorts stays paused.
-      if (heldVideoPausedByUs && location.pathname.startsWith('/shorts/')) {
-        heldVideo.play().catch(() => {});
-      }
-      heldVideo = null;
-    }
-    if (!video) return;
-    if (!heldVideo) {
-      heldVideo = video;
-      heldVideoWasMuted = video.muted;
-      heldVideoPausedByUs = false;
-    }
-    // The player restores its own mute state and restarts playback when it
-    // loads or loops a Short, so both are reapplied on every pass.
-    video.muted = true;
-    if (state === 'blocked' && !video.paused) {
-      video.pause();
-      heldVideoPausedByUs = true;
-    }
-  }
-
-  function checkShort() {
-    if (!config) return;
-    const rule = config.settings.shorts;
-    const id = location.pathname.match(/^\/shorts\/([\w-]+)/)?.[1];
-    if (!id || !config.settings.enabled || !rule.enabled) {
-      setShortState(null);
-      return;
-    }
-    if (!shortLikesById.has(id)) {
-      const likes = shortLikes(id);
-      if (likes === undefined) {
-        setShortState('pending');
-        return;
-      }
-      shortLikesById.set(id, likes);
-    }
-    const likes = shortLikesById.get(id)!;
-    const blocked = likes === null ? rule.skipHiddenLikes : likes < rule.minLikes;
-    if (blocked) {
-      showNote(
-        likes === null
-          ? config.strings.shortNoLikes
-          : config.strings.shortHiddenLikes.replace('{n}', likes.toLocaleString(navigator.language)),
-      );
-      if (!skippedShortIds.has(id)) {
-        skippedShortIds.add(id);
-        scheduleStats();
-      }
-    }
-    setShortState(blocked ? 'blocked' : null);
-  }
-
   // ---- Styles ----
 
   const CSS = `
@@ -468,49 +363,7 @@ function startFilter() {
     .${FILTERED_CLASS}:hover { opacity: 0.5 !important; }
     html.${HIDE_MODE_CLASS} .${FILTERED_CLASS} { display: none !important; }
 
-    /* Shorts on the home page: the shelf sections and any Shorts cell in the grid. */
-    html.${HOME_SHORTS_CLASS} ytd-browse[page-subtype="home"] ytd-rich-section-renderer:has(ytd-rich-shelf-renderer[is-shorts]),
-    html.${HOME_SHORTS_CLASS} ytd-browse[page-subtype="home"] ytd-rich-section-renderer:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2),
-    html.${HOME_SHORTS_CLASS} ytd-browse[page-subtype="home"] ytd-rich-section-renderer:has(ytd-reel-shelf-renderer),
-    html.${HOME_SHORTS_CLASS} ytd-browse[page-subtype="home"] ytd-rich-item-renderer:has(ytm-shorts-lockup-view-model, ytm-shorts-lockup-view-model-v2),
-    html.${HOME_SHORTS_CLASS} ytd-browse[page-subtype="home"] ytd-rich-item-renderer[is-slim-media],
-    html.${HOME_SHORTS_CLASS} ytd-browse[page-subtype="home"] ytd-reel-shelf-renderer {
-      display: none !important;
-    }
-
-    /* A Short whose like count is loading, or one with too few likes: the
-       feed slot holding the player (the player and the slot's own thumbnail)
-       and the ambient glow behind it. opacity, unlike visibility, cannot be
-       undone by the player's own descendants. */
-    html.${PENDING_CLASS} ytd-shorts .reel-video-in-sequence-new:has(ytd-reel-video-renderer),
-    html.${BLOCKED_CLASS} ytd-shorts .reel-video-in-sequence-new:has(ytd-reel-video-renderer),
-    html.${PENDING_CLASS} ytd-shorts #cinematic-shorts-scrim,
-    html.${BLOCKED_CLASS} ytd-shorts #cinematic-shorts-scrim {
-      opacity: 0 !important;
-    }
-    /* Nothing invisible can be liked or subscribed to by accident. The
-       renderer itself still takes pointer events, so the wheel reaches it and
-       bubbles through the feed exactly as over a visible Short. */
-    html.${PENDING_CLASS} ytd-shorts ytd-reel-video-renderer *,
-    html.${BLOCKED_CLASS} ytd-shorts ytd-reel-video-renderer * {
-      pointer-events: none !important;
-    }
-
-    #byt-shorts-note {
-      display: none;
-      position: fixed;
-      left: 50%;
-      top: 50%;
-      transform: translate(-50%, -50%);
-      z-index: 10000;
-      padding: 10px 16px;
-      border-radius: 10px;
-      background: rgba(255, 255, 255, 0.08);
-      color: #aaa;
-      font: 500 15px/1.4 Roboto, Arial, sans-serif;
-      pointer-events: none;
-    }
-    html.${BLOCKED_CLASS} #byt-shorts-note { display: block; }
+    ${CARD_MENU_CSS}
   `;
 
   const style = document.createElement('style');
@@ -533,7 +386,6 @@ function startFilter() {
       statsTimer = 0;
       const stats: TabStats = {
         filteredCards,
-        skippedShorts: skippedShortIds.size,
         aiError: config && config.settings.feed.mode !== 'rules' ? aiJudge.error : null,
       };
       const json = JSON.stringify(stats);
@@ -551,14 +403,12 @@ function startFilter() {
     const on = config.settings.enabled;
     ensureStyle();
     root.classList.toggle(HIDE_MODE_CLASS, on && config.settings.feed.action === 'hide');
-    root.classList.toggle(HOME_SHORTS_CLASS, on && config.settings.feed.hideHomeShorts);
     if (on) {
       filteredCards = updateCards();
     } else {
       for (const card of document.querySelectorAll(`.${FILTERED_CLASS}`)) card.classList.remove(FILTERED_CLASS);
       filteredCards = 0;
     }
-    checkShort();
     scheduleStats();
   }
 
@@ -600,9 +450,16 @@ function startFilter() {
       return;
     }
     if (request.type !== 'get-video-context') return;
-    void readVideoContext(request.requestId).then((response) => {
+    void readVideoContext(request.requestId, request.videoId, (id) => innertube('player', { videoId: id })).then((response) => {
       document.dispatchEvent(new CustomEvent(RESPONSE_EVENT, { detail: JSON.stringify(response) }));
     });
+  });
+
+  // Summaries work with the filtering paused too, so only their own switch
+  // takes the item out of the menus.
+  watchCardMenus({
+    label: () => (config && config.settings.ai.consent !== 'declined' ? config.strings.showSummary : null),
+    onPick: (video) => document.dispatchEvent(new CustomEvent(SUMMARY_EVENT, { detail: JSON.stringify(video) })),
   });
 
   function start() {
@@ -614,9 +471,6 @@ function startFilter() {
       attributes: true,
       attributeFilter: ['aria-label', 'page-subtype', 'href'],
     });
-    // Shorts data can arrive without a DOM change the observer would see; a
-    // short interval keeps the covered gap before a kept Short brief.
-    setInterval(checkShort, 100);
     schedule();
   }
 

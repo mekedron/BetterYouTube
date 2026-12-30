@@ -1,3 +1,4 @@
+import type { CardVideo } from './cardMenu';
 import type { VideoFacts, Verdicts } from './feedAi';
 import type { Settings } from './settings';
 
@@ -23,11 +24,13 @@ export const JUDGE_EVENT = 'betteryoutube:judge';
 /** Bridge -> page: the verdicts for a JudgeRequest, matched by batchId. */
 export const VERDICTS_EVENT = 'betteryoutube:verdicts';
 
+/** Page -> bridge: the viewer picked "Show summary" in a card's menu (see CardVideo). */
+export const SUMMARY_EVENT = 'betteryoutube:summary';
+
 /** Texts the page script shows; the bridge localizes them. */
 export interface PageStrings {
-  /** "{n}" is replaced with the like count. */
-  shortHiddenLikes: string;
-  shortNoLikes: string;
+  /** The item in a video card's menu. */
+  showSummary: string;
 }
 
 export interface PageConfig {
@@ -38,8 +41,6 @@ export interface PageConfig {
 export interface TabStats {
   /** Video cards dimmed or hidden on the page right now. */
   filteredCards: number;
-  /** Shorts covered in this tab since it was opened. */
-  skippedShorts: number;
   /** Why the feed's AI mode stopped judging videos in this tab, or null. */
   aiError: string | null;
 }
@@ -61,13 +62,14 @@ export interface TabInfo extends TabStats {
 
 export type PageCommand = { type: 'clear-channel-cache' };
 
-export type PageRequest = { requestId: string; type: 'get-video-context' };
+/** Without `videoId` the question is about the video open in the tab. */
+export type PageRequest = { requestId: string; type: 'get-video-context'; videoId?: string };
 
 export type PageResponse =
   | { requestId: string; ok: true; data: VideoContext }
   | { requestId: string; ok: false; error: VideoContextError };
 
-/** What the summary is built from: the video on screen and its transcript. */
+/** What the summary is built from: the video and its transcript. */
 export interface VideoContext {
   videoId: string;
   title: string;
@@ -88,7 +90,10 @@ export type RuntimeMessage =
   | { type: 'get-tab-stats' }
   | { type: 'tab-stats'; stats: TabStats }
   | { type: 'clear-channel-cache' }
-  | { type: 'get-video-context' }
+  | { type: 'get-video-context'; videoId?: string }
+  | { type: 'pause-video' }
+  /** From the bridge: open the summary of a video picked in a card's menu. */
+  | { type: 'show-summary'; video: CardVideo; view: Settings['view'] }
   | { type: 'video-opened'; videoId: string }
   | { type: 'summary-started'; videoId: string }
   | { type: 'judge-videos'; videos: VideoFacts[] };

@@ -24,7 +24,8 @@ only to youtube.com, from inside the YouTube page you already have open:
 - when you are signed in, a request for YouTube's sidebar, to learn which
   channels you subscribe to, so they are never dimmed;
 - when you ask for a summary, a request for the video's transcript, the same
-  one YouTube's "Show transcript" button makes.
+  one YouTube's "Show transcript" button makes, and for a video that is not
+  open, a request for its title, channel and length.
 
 These are the same requests YouTube's own page makes. Their answers stay in
 your browser. The extension has no server, no analytics and no ads.
@@ -74,6 +75,8 @@ only to that service.
 - `storage`: to save your settings and API keys.
 - `offscreen` (Chrome): to run the built-in AI while the popup is closed,
   only when you ask for summaries to be prepared in advance.
+- `sidePanel` (Chrome): to open in the browser's side panel when you choose it
+  over the popup.
 - `nativeMessaging` (optional, asked for only when you connect a coding agent):
   to talk to the BetterYouTube connector.
 - Access to `https://api.typesafe.ai/*` (optional, asked for only when you pick

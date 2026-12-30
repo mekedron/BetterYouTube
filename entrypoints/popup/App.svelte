@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { AUDIENCE_STEPS, LIKE_STEPS, t } from '../../components/format';
+  import { AUDIENCE_STEPS, t } from '../../components/format';
   import { providerLabel } from '../../components/ai/labels';
   import { COMMON_LANGUAGES, getProvider, PROVIDERS, resolveLanguage } from '../../components/ai/providers';
   import { loadApiKeys } from '../../components/ai/secrets';
@@ -8,11 +8,18 @@
   import type { RuntimeMessage, TabInfo } from '../../components/protocol';
   import { loadSettings, saveSettings } from '../../components/settings';
   import type { Settings } from '../../components/settings';
+  import { onSummaryRequest, takeSummaryRequest } from '../../components/summaryRequest';
+  import type { SummaryRequest } from '../../components/summaryRequest';
   import FeedAiSettings from './FeedAiSettings.svelte';
   import StepSlider from './StepSlider.svelte';
   import ProviderSettings from './ProviderSettings.svelte';
   import Summary from './Summary.svelte';
   import Switch from './Switch.svelte';
+
+  // `panel`: the app runs in Chrome's side panel, which stays open while the
+  // viewer changes tabs. The popup lives and closes with one tab.
+  let { panel = false }: { panel?: boolean } = $props();
+  const canUsePanel = 'sidePanel' in browser;
 
   const WEBSITE = 'https://mekedron.github.io/BetterYouTube/';
   const version = browser.runtime.getManifest().version;
@@ -22,12 +29,15 @@
   // null: the active tab is not a YouTube page (or not loaded yet).
   let stats = $state<TabInfo | null>(null);
   let tabId = $state<number | undefined>();
-  const videoId = $derived(stats?.videoId ?? null);
+  // A video picked in a card's menu; shown instead of the one open in the tab.
+  let picked = $state<SummaryRequest | null>(null);
+  const openVideoId = $derived(stats?.videoId ?? null);
+  const videoId = $derived(picked?.videoId ?? openVideoId);
   let cacheNote = $state('');
 
-  const SETTINGS_TABS = ['feed', 'shorts', 'general'] as const;
+  const SETTINGS_TABS = ['feed', 'general'] as const;
   type Tab = 'summary' | (typeof SETTINGS_TABS)[number];
-  const TAB_LABELS = { summary: 'tabSummary', feed: 'tabFeed', shorts: 'tabShorts', general: 'tabGeneral' } as const;
+  const TAB_LABELS = { summary: 'tabSummary', feed: 'tabFeed', general: 'tabGeneral' } as const;
   const TAB_KEY = 'popup-tab';
   // The summary tab exists only while the tab shows a video.
   const tabs = $derived<Tab[]>(videoId ? ['summary', ...SETTINGS_TABS] : [...SETTINGS_TABS]);
@@ -96,14 +106,54 @@
   // written right away instead of waiting for the pause.
   let pendingSave: (() => void) | null = null;
 
-  async function refreshStats() {
-    if (tabId === undefined) return;
+  async function askTab(id: number): Promise<TabInfo | null> {
     try {
       const message: RuntimeMessage = { type: 'get-tab-stats' };
-      stats = (await browser.tabs.sendMessage(tabId, message)) ?? null;
+      return (await browser.tabs.sendMessage(id, message)) ?? null;
     } catch {
-      stats = null;
+      return null;
     }
+  }
+
+  // The panel moves to the tab the viewer goes to, but only when that is a
+  // YouTube page: a glance at another site must not stop a summary.
+  async function followActiveTab() {
+    const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+    if (active?.id === undefined || active.id === tabId) return;
+    const info = await askTab(active.id);
+    if (!info && stats) return;
+    tabId = active.id;
+    stats = info;
+    picked = null;
+  }
+
+  async function refreshStats() {
+    if (panel) await followActiveTab();
+    const id = tabId;
+    if (id === undefined) return;
+    const info = await askTab(id);
+    if (id !== tabId) return;
+    // Opening another video in the tab ends the look at a picked one.
+    if (stats && info?.videoId && info.videoId !== stats.videoId) picked = null;
+    stats = info;
+  }
+
+  function showPicked(request: SummaryRequest) {
+    if (request.tabId !== tabId) stats = null;
+    tabId = request.tabId;
+    picked = request;
+    tab = 'summary';
+    void refreshStats();
+    void pauseVideo();
+  }
+
+  // Once per opening, or per video picked in a menu: a viewer who presses
+  // play with the panel open keeps watching.
+  async function pauseVideo() {
+    const { ai } = await loadSettings();
+    if (!ai.pauseVideo || ai.consent !== 'granted' || tabId === undefined) return;
+    const message: RuntimeMessage = { type: 'pause-video' };
+    await browser.tabs.sendMessage(tabId, message).catch(() => {});
   }
 
   async function clearChannelCache() {
@@ -122,15 +172,28 @@
       lastSaved = JSON.stringify(loaded);
       settings = loaded;
     });
-    browser.tabs.query({ active: true, currentWindow: true }).then(([tab]) => {
-      tabId = tab?.id;
-      void refreshStats();
-    });
+    void (async () => {
+      const request = await takeSummaryRequest();
+      if (request) return showPicked(request);
+      const [active] = await browser.tabs.query({ active: true, currentWindow: true });
+      tabId ??= active?.id;
+      await refreshStats();
+      if (openVideoId) void pauseVideo();
+    })();
+    // Only the panel can be open already when a video is picked in a menu.
+    const stopListening = panel
+      ? onSummaryRequest(async (request) => {
+          if (request.windowId !== (await browser.windows.getCurrent()).id) return;
+          void takeSummaryRequest();
+          showPicked(request);
+        })
+      : () => {};
     const poll = setInterval(refreshStats, 1000);
     const flush = () => pendingSave?.();
     window.addEventListener('pagehide', flush);
     return () => {
       clearInterval(poll);
+      stopListening();
       window.removeEventListener('pagehide', flush);
     };
   });
@@ -152,16 +215,10 @@
     </div>
   {/if}
 
-  {#if settings?.enabled && stats && (stats.filteredCards > 0 || stats.skippedShorts > 0)}
-    <div class="stats">
-      <div class="stat">
-        <b>{stats.filteredCards}</b>
-        <span>{t('statFiltered')}</span>
-      </div>
-      <div class="stat">
-        <b>{stats.skippedShorts}</b>
-        <span>{t('statShorts')}</span>
-      </div>
+  {#if settings?.enabled && stats && stats.filteredCards > 0}
+    <div class="stat">
+      <b>{stats.filteredCards}</b>
+      <span>{t('statFiltered')}</span>
     </div>
   {:else}
     <div class="status">
@@ -191,8 +248,19 @@
     </div>
 
     {#if tab === 'summary'}
-      <div role="tabpanel">
-        <Summary bind:settings {keys} {tabId} {videoId} onOpenSettings={() => selectTab('general')} />
+      <div class="summary-tab" role="tabpanel">
+        {#if picked}
+          <div class="picked">
+            <span>{picked.title}</span>
+            {#if openVideoId && openVideoId !== picked.videoId}
+              <button type="button" class="link" onclick={() => (picked = null)}>{t('backToOpenVideo')}</button>
+            {/if}
+          </div>
+        {/if}
+        <!-- A fresh component per video: the previous one stops its model. -->
+        {#key videoId}
+          <Summary bind:settings {keys} {tabId} {videoId} onOpenSettings={() => selectTab('general')} />
+        {/key}
       </div>
     {:else}
     <div class="body" class:dimmed={!settings.enabled && tab !== 'general'} inert={!settings.enabled && tab !== 'general'} role="tabpanel">
@@ -286,34 +354,6 @@
             </div>
           </div>
         </div>
-      {:else if tab === 'shorts'}
-        <div class="card">
-          <div class="row">
-            <div class="text">
-              <div class="title">{t('homeShortsTitle')}</div>
-              <div class="hint">{t('homeShortsHint')}</div>
-            </div>
-            <Switch bind:checked={settings.feed.hideHomeShorts} label={t('homeShortsTitle')} />
-          </div>
-        </div>
-        <div class="card">
-          <div class="row">
-            <div class="text">
-              <div class="title">{t('shortsTitle')}</div>
-              <div class="hint">{t('shortsHint', settings.shorts.minLikes)}</div>
-            </div>
-            <Switch bind:checked={settings.shorts.enabled} label={t('shortsTitle')} />
-          </div>
-          {#if settings.shorts.enabled}
-            <div class="extra">
-              <StepSlider bind:value={settings.shorts.minLikes} steps={LIKE_STEPS} label={t('shortsTitle')} />
-              <label class="check">
-                <input type="checkbox" bind:checked={settings.shorts.skipHiddenLikes} />
-                <span>{t('skipHiddenLikes')}</span>
-              </label>
-            </div>
-          {/if}
-        </div>
       {:else}
         <div class="card">
           <div class="row">
@@ -352,6 +392,10 @@
                 <input type="checkbox" bind:checked={settings.ai.autoSummarize} />
                 <span>{t('aiAutoTitle')}</span>
               </label>
+              <label class="check">
+                <input type="checkbox" bind:checked={settings.ai.pauseVideo} />
+                <span>{t('aiPauseTitle')}</span>
+              </label>
               {#if aiProvider.id === 'chrome-builtin'}
                 <div class="field">
                   <span>{t('aiPrepareTitle')}</span>
@@ -382,6 +426,18 @@
             </div>
           {/if}
         </div>
+        {#if canUsePanel}
+          <div class="card">
+            <div class="row stacked">
+              <div class="title">{t('viewTitle')}</div>
+              <div class="segmented" role="radiogroup" aria-label={t('viewTitle')}>
+                <label><input type="radio" bind:group={settings.view} value="popup" />{t('viewPopup')}</label>
+                <label><input type="radio" bind:group={settings.view} value="panel" />{t('viewPanel')}</label>
+              </div>
+              <div class="hint">{settings.view === 'panel' ? t('viewPanelHint') : t('viewPopupHint')}</div>
+            </div>
+          </div>
+        {/if}
         <div class="card">
           <div class="row">
             <div class="text">
@@ -416,6 +472,34 @@
     flex-direction: column;
     gap: 12px;
     padding: 14px 14px 12px;
+  }
+
+  /* In the side panel the tab's content takes the height that is left, and
+     scrolls inside it. */
+  :global(html.panel) main {
+    height: 100vh;
+  }
+  :global(html.panel) .summary-tab,
+  :global(html.panel) .body {
+    flex: 1;
+    min-height: 0;
+  }
+  :global(html.panel) .body {
+    overflow-y: auto;
+  }
+  .summary-tab {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .picked {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 6px;
+    padding: 0 4px;
+    color: var(--fg);
+    font: 600 13px/1.35 var(--font);
   }
 
   header {
@@ -461,15 +545,10 @@
     box-shadow: 0 0 0 3px var(--accent-soft);
   }
 
-  .stats {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 8px;
-  }
   .stat {
     display: flex;
-    flex-direction: column;
-    gap: 3px;
+    align-items: center;
+    gap: 8px;
     min-height: 58px;
     padding: 9px 12px;
     border-radius: 12px;
@@ -477,17 +556,14 @@
     border: 1px solid var(--border);
   }
   .stat b {
-    color: var(--fg);
+    color: var(--accent-ink);
     font: 700 20px/1.1 var(--font);
     font-variant-numeric: tabular-nums;
     letter-spacing: -0.02em;
   }
-  .stat:first-child b {
-    color: var(--accent-ink);
-  }
   .stat span {
     color: var(--muted);
-    font: 500 11.5px/1.2 var(--font);
+    font: 500 12.5px/1.2 var(--font);
   }
 
   .tabs {

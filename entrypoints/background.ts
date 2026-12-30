@@ -7,8 +7,13 @@ import { DEFAULT_PROMPT } from '../components/ai/summarize';
 import { loadApiKeys } from '../components/ai/secrets';
 import { DEFAULT_CRITERIA, judgeVideos, KEY_SLOT } from '../components/feedAi';
 import type { VideoFacts, Verdicts } from '../components/feedAi';
+import { saveSummaryRequest } from '../components/summaryRequest';
+import type { SummaryRequest } from '../components/summaryRequest';
 import type { JudgeResult, PageResponse, RuntimeMessage, TabInfo } from '../components/protocol';
 import { loadSettings, onSettingsChanged } from '../components/settings';
+import type { Settings } from '../components/settings';
+
+const POPUP = 'popup.html';
 
 // Shows how many videos the filter dims or hides in each YouTube tab on the
 // toolbar icon. The badge belongs to the tab, so the browser clears it when
@@ -17,14 +22,16 @@ export default defineBackground(() => {
   const counts = new Map<number, number>();
   let showBadge = true;
 
-  loadSettings().then((s) => {
+  function apply(s: Settings) {
     showBadge = s.badge && s.enabled;
     redrawAll();
-  });
-  onSettingsChanged((s) => {
-    showBadge = s.badge && s.enabled;
-    redrawAll();
-  });
+    applyView(s.view);
+  }
+  loadSettings().then(apply);
+  onSettingsChanged(apply);
+  // Chrome forgets the popup choice below when it closes. Having a listener
+  // starts this script with the browser, which applies it again.
+  browser.runtime.onStartup.addListener(() => {});
 
   browser.action.setBadgeBackgroundColor({ color: '#4b5563' }).catch(() => {});
 
@@ -43,6 +50,10 @@ export default defineBackground(() => {
     if (message?.type === 'judge-videos') {
       void judge(message.videos).then(sendResponse);
       return true;
+    }
+    if (message?.type === 'show-summary' && sender.tab?.id !== undefined) {
+      showSummary({ ...message.video, tabId: sender.tab.id, windowId: sender.tab.windowId, at: Date.now() }, message.view);
+      return undefined;
     }
     const tabId = sender.tab?.id;
     if (message?.type === 'tab-stats' && tabId !== undefined) {
@@ -63,6 +74,33 @@ export default defineBackground(() => {
     clearTimeout(prepareTimers.get(tabId));
     prepareTimers.delete(tabId);
   });
+
+  // ---- Popup or side panel ----
+
+  // The toolbar icon opens the side panel only while it has no popup.
+  function applyView(view: Settings['view']) {
+    if (!browser.sidePanel) return;
+    const panel = view === 'panel';
+    browser.action.setPopup({ popup: panel ? '' : POPUP }).catch(() => {});
+    browser.sidePanel.setPanelBehavior({ openPanelOnActionClick: panel }).catch(() => {});
+  }
+
+  // "Show summary" in a card's menu. The side panel has to open in the same
+  // task as the message, before anything is awaited: Chrome accepts it only
+  // as an answer to the viewer's click.
+  function showSummary(request: SummaryRequest, view: Settings['view']) {
+    const saved = saveSummaryRequest(request);
+    const opened =
+      view === 'panel' && browser.sidePanel?.open
+        ? browser.sidePanel.open({ windowId: request.windowId })
+        : saved.then(() => browser.action.openPopup({ windowId: request.windowId }));
+    // A browser that refuses to open either shows the popup's page in a small
+    // window of its own.
+    opened.catch(async () => {
+      await saved;
+      await browser.windows.create({ url: browser.runtime.getURL(`/${POPUP}`), type: 'popup', width: 380, height: 640 });
+    });
+  }
 
   // ---- The feed's AI mode (see components/feedAi.ts) ----
   //
